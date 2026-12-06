@@ -540,6 +540,7 @@ export function MonitorDetailView({ initialMonitor }: MonitorDetailViewProps) {
       <SimulateDialog
         monitorId={monitor.id}
         baselineResponse={monitor.activeBaseline?.responseBody}
+        isSandbox={monitor.discoverySource === "sandbox"}
         isOpen={isSimulateOpen}
         onClose={() => setIsSimulateOpen(false)}
         onSimulationStarted={handleSimulationStarted}

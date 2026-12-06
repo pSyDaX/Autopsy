@@ -18,6 +18,16 @@
 
 import type { AffectedFile } from "../ai/provider";
 
+export const CANONICAL_HEALTHY_BASELINE = {
+  id: "pay_live_8392",
+  customer_id: "cus_8392",
+  charge_id: "ch_8392",
+  amount: 4999,
+  currency: "usd",
+  status: "succeeded",
+  created_at: "2026-10-01T12:00:00Z",
+} as const;
+
 // ---------------------------------------------------------------------------
 // Canonical breaking fixture
 // Breaking change: top-level `customer_id` (string) removed; nested `customer`

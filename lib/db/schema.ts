@@ -36,7 +36,7 @@ export const apiMonitors = pgTable("api_monitors", {
   additionalHeaders: jsonb("additional_headers"),
   authType: text("auth_type").notNull().default("none"), // 'none' | 'api_key' | 'bearer'
   authHeaderName: text("auth_header_name"),
-  discoverySource: text("discovery_source").default("manual"), // 'scan' | 'manual'
+  discoverySource: text("discovery_source").default("manual"), // 'scan' | 'manual' | 'sandbox'
   discoveryConfidence: text("discovery_confidence"), // 'high' | 'medium' | 'low'
   monitoringEnabled: boolean("monitoring_enabled").default(true).notNull(),
   intervalMinutes: integer("interval_minutes").default(5).notNull(),

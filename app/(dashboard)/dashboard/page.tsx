@@ -3,6 +3,7 @@ import { db } from "@/lib/db/client";
 import { repositories, apiMonitors, incidents, users } from "@/lib/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { SetupProgress } from "@/components/setup-progress";
+import { SandboxButton } from "@/components/sandbox-button";
 import Link from "next/link";
 import {
   GitBranch,
@@ -125,7 +126,7 @@ export default async function DashboardPage() {
       {!hasBaseline && <SetupProgress currentStep={currentStep} />}
 
       {/* Step 1: No Repositories */}
-      {!hasRepo && (
+      {!hasRepo && !hasMonitor && (
         <div className="border border-[#1f2535] bg-gradient-to-b from-[#0f121a] to-[#0a0d13] rounded-xl p-8 relative overflow-hidden">
           <div className="absolute right-0 top-0 -mt-12 -mr-12 w-64 h-64 bg-rose-500/5 rounded-full blur-3xl pointer-events-none" />
 
@@ -142,7 +143,7 @@ export default async function DashboardPage() {
               API Autopsy uses read-only access to scan your codebase for outbound HTTP calls, endpoints, and field references. When third-party APIs mutate, Autopsy traces precisely which lines of your code will fail.
             </p>
 
-            <div className="pt-2 flex items-center gap-4">
+            <div className="pt-2 flex flex-wrap items-start gap-4">
               <Link
                 href="/repositories"
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold tracking-wide transition-colors shadow-lg shadow-rose-950/40 font-mono"
@@ -151,6 +152,7 @@ export default async function DashboardPage() {
                 Connect Repository
                 <ArrowRight className="w-3.5 h-3.5 ml-1" />
               </Link>
+              <SandboxButton />
             </div>
           </div>
         </div>

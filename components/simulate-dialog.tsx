@@ -17,6 +17,7 @@ import { CANONICAL_FIXTURE } from "@/lib/monitor/canonical-demo";
 interface SimulateDialogProps {
   monitorId: string;
   baselineResponse?: unknown;
+  isSandbox?: boolean;
   isOpen: boolean;
   onClose: () => void;
   onSimulationStarted: (incidentId?: string) => void;
@@ -25,26 +26,29 @@ interface SimulateDialogProps {
 export function SimulateDialog({
   monitorId,
   baselineResponse,
+  isSandbox = false,
   isOpen,
   onClose,
   onSimulationStarted,
 }: SimulateDialogProps) {
-  const defaultPayload = baselineResponse
-    ? JSON.stringify(baselineResponse, null, 2)
-    : JSON.stringify(
-        {
-          id: "pay_live_8392",
-          customer_id: "cus_8392",
-          amount: 4999,
-          currency: "usd",
-          status: "succeeded",
-        },
-        null,
-        2
-      );
+  const defaultPayload = isSandbox
+    ? JSON.stringify(CANONICAL_FIXTURE, null, 2)
+    : baselineResponse
+      ? JSON.stringify(baselineResponse, null, 2)
+      : JSON.stringify(
+          {
+            id: "pay_live_8392",
+            customer_id: "cus_8392",
+            amount: 4999,
+            currency: "usd",
+            status: "succeeded",
+          },
+          null,
+          2
+        );
 
   const [simulatedText, setSimulatedText] = useState(defaultPayload);
-  const [useCanonicalDemo, setUseCanonicalDemo] = useState(false);
+  const [useCanonicalDemo, setUseCanonicalDemo] = useState(isSandbox);
   const [jsonError, setJsonError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
@@ -213,7 +217,7 @@ export function SimulateDialog({
                   Designated Canonical Demo Scenario
                 </span>
                 <p className="text-[10px] text-slate-400 leading-relaxed">
-                  Injects canonical demo code evidence (`payment.customer_id`) for reproducible hackathon demo. Leave unchecked when testing custom simulated responses to prevent fabricating repository impact.
+                  Injects canonical sandbox code evidence (`payment.customer_id`) for Sandbox Mode walkthroughs. Leave unchecked when testing custom simulated responses to prevent fabricating repository impact.
                 </p>
               </div>
             </label>
