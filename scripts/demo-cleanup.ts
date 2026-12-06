@@ -101,17 +101,17 @@ export async function generateCleanupPlan(): Promise<CleanupPreview> {
     ORDER BY m.created_at
   `);
 
-  // Target candidate: POST /payments under Acme Payments API linked to 7ds-adarsh or with active baseline
+  // Target candidate: POST /payments under Acme Payments API linked to pSyDaX or with active baseline
   let canonicalRow = monitorsRes.rows.find(
     (m) =>
       m.method === "POST" &&
       m.endpoint.includes("payments") &&
       m.name.includes("Acme Payments") &&
-      m.username === "7ds-adarsh" &&
+      m.username === "pSyDaX" &&
       m.active_baseline_id != null
   );
 
-  // Fallback to any POST payments monitor with active baseline if 7ds-adarsh is absent
+  // Fallback to any POST payments monitor with active baseline if pSyDaX is absent
   if (!canonicalRow) {
     canonicalRow = monitorsRes.rows.find(
       (m) =>

@@ -157,7 +157,7 @@ Visit [http://localhost:3000](http://localhost:3000) to open the application.
 API Autopsy is designed for seamless native Next.js deployment on Vercel without relying on custom server infrastructure.
 
 ### 1. Git-Based Deployment Steps
-1. Fork or push the repository to GitHub: `https://github.com/7ds-adarsh/Autopsy`
+1. Fork or push the repository to GitHub: `https://github.com/pSyDaX/Autopsy`
 2. In the [Vercel Dashboard](https://vercel.com/new), select **Add New...** → **Project**.
 3. Import your GitHub repository.
 4. Framework Preset: **Next.js** (automatically detected).

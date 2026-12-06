@@ -16,7 +16,7 @@ describe("Demo Data Cleanup — Target Identification & Safety Invariants", () =
       method: "POST",
       endpoint: "/payments",
       base_url: "https://api.acmepayments.com/v1",
-      username: "7ds-adarsh",
+      username: "pSyDaX",
       active_baseline_id: "base-canon",
       repo_name: "acme-corp/checkout-service",
     },
@@ -36,20 +36,20 @@ describe("Demo Data Cleanup — Target Identification & Safety Invariants", () =
       method: "GET",
       endpoint: "/payments/${paymentId}",
       base_url: "https://api.acmepayments.com/v1",
-      username: "7ds-adarsh",
+      username: "pSyDaX",
       active_baseline_id: "base-get",
       repo_name: "acme-corp/checkout-service",
     },
   ];
 
   it("accurately identifies the canonical demo monitor (Acme Payments API POST /payments)", () => {
-    // Canonical selector prefers POST /payments under 7ds-adarsh with active baseline
+    // Canonical selector prefers POST /payments under pSyDaX with active baseline
     const canonical = mockMonitors.find(
       (m) =>
         m.method === "POST" &&
         m.endpoint.includes("payments") &&
         m.name.includes("Acme Payments") &&
-        m.username === "7ds-adarsh" &&
+        m.username === "pSyDaX" &&
         m.active_baseline_id != null
     );
 
@@ -71,7 +71,7 @@ describe("Demo Data Cleanup — Target Identification & Safety Invariants", () =
 
   it("never selects users or repositories for deletion", () => {
     const users = [
-      { id: "u1", username: "7ds-adarsh" },
+      { id: "u1", username: "pSyDaX" },
       { id: "u2", username: "octocat" },
     ];
     const repos = [

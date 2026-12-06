@@ -90,6 +90,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
               .returning();
             user.id = created.id;
           } else {
+            if (existing.username !== username || existing.avatarUrl !== avatarUrl) {
+              await db
+                .update(users)
+                .set({ username, avatarUrl })
+                .where(eq(users.id, existing.id));
+            }
             user.id = existing.id;
           }
         } catch (error) {
