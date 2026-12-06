@@ -18,9 +18,15 @@ export interface RepositoryItem {
 
 interface RepositoriesViewProps {
   initialRepositories: RepositoryItem[];
+  githubAppSlug?: string;
+  isDev?: boolean;
 }
 
-export function RepositoriesView({ initialRepositories }: RepositoriesViewProps) {
+export function RepositoriesView({
+  initialRepositories,
+  githubAppSlug,
+  isDev = false,
+}: RepositoriesViewProps) {
   const router = useRouter();
   const [repos, setRepos] = useState<RepositoryItem[]>(initialRepositories);
   const [connecting, setConnecting] = useState(false);
@@ -109,27 +115,36 @@ export function RepositoriesView({ initialRepositories }: RepositoriesViewProps)
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <button
-            onClick={handleConnectDemoRepo}
-            disabled={connecting}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold tracking-wide transition-all shadow-md shadow-rose-950/30 disabled:opacity-50"
-          >
-            {connecting ? (
-              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Plus className="w-3.5 h-3.5" />
-            )}
-            Connect Demo Repo (acme/checkout-service)
-          </button>
+        <div className="flex flex-wrap items-center gap-3">
+          {githubAppSlug ? (
+            <a
+              href={`https://github.com/apps/${githubAppSlug}/installations/new`}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold tracking-wide transition-all shadow-md shadow-rose-950/30"
+            >
+              <GitBranch className="w-3.5 h-3.5" />
+              Connect GitHub Repository
+              <ExternalLink className="w-3 h-3 opacity-80" />
+            </a>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#141926] border border-amber-700/40 text-amber-300 text-xs font-mono">
+              Set GITHUB_APP_SLUG env var to enable GitHub App install
+            </span>
+          )}
 
-          <a
-            href="/api/github/app/callback?installation_id=fixture-demo-1001"
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#141926] hover:bg-[#1a2235] border border-[#212a3d] text-slate-300 hover:text-white text-xs font-medium transition-colors"
-          >
-            <GitBranch className="w-3.5 h-3.5 text-slate-400" />
-            GitHub App
-          </a>
+          {isDev && (
+            <button
+              onClick={handleConnectDemoRepo}
+              disabled={connecting}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#141926] hover:bg-[#1a2235] border border-[#212a3d] text-slate-300 hover:text-white text-xs font-medium transition-colors disabled:opacity-50"
+            >
+              {connecting ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Plus className="w-3.5 h-3.5" />
+              )}
+              Connect Demo Repo (Dev)
+            </button>
+          )}
         </div>
       </div>
 

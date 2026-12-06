@@ -32,9 +32,17 @@ export default async function RepositoriesPage() {
     }));
   }
 
+  const githubAppSlug =
+    process.env.GITHUB_APP_SLUG || process.env.NEXT_PUBLIC_GITHUB_APP_SLUG;
+  const isDev = process.env.NODE_ENV !== "production";
+
   return (
     <div className="p-8 max-w-6xl w-full mx-auto">
-      <RepositoriesView initialRepositories={userRepos} />
+      <RepositoriesView
+        initialRepositories={userRepos}
+        githubAppSlug={githubAppSlug}
+        isDev={isDev}
+      />
     </div>
   );
 }
