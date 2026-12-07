@@ -68,6 +68,47 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    // ── Plan limit enforcement ──────────────────────────────────────────────
+    // Check the user's organization plan and enforce monitor quotas.
+    // Free: 3 monitors max; Pro: 25 max; Enterprise: unlimited.
+    // If the limit is reached, return a helpful error with an upgrade CTA.
+    const org = await db
+      .select({ id: organizations.id, plan: organizations.plan })
+      .from(organizations)
+      .where(eq(organizations.id, userId))
+      .limit(1);
+
+    const plan = org?.[0]?.plan ?? "free";
+
+    const limitMap: Record<string, number> = {
+      free: 3,
+      pro: 25,
+      enterprise: Number.POSITIVE_INFINITY,
+    };
+
+    const limit = limitMap[plan] ?? 3;
+
+    const [monitorCount] = await db
+      .select({ count: apiMonitors.id })
+      .from(apiMonitors)
+      .where(eq(apiMonitors.userId, userId));
+
+    if (monitorCount.count >= limit && plan !== "enterprise") {
+      const upgradeMap: Record<string, string> = {
+        free: "/dashboard/settings?plan=pro",
+        pro: "/dashboard/settings?plan=enterprise",
+      };
+
+      const upgradeUrl = upgradeMap[plan] || "/dashboard/settings";
+
+      return NextResponse.json(
+        {
+          error: `Monitor limit reached (${limit} ${plan} limit). <a href="${upgradeUrl}" class="font-medium text-rose-400 hover:text-rose-300">Upgrade your plan</a> to create more monitors.`,
+        },
+        { status: 403 }
+      );
+    }
+
     const body = await req.json();
     const {
       name,
