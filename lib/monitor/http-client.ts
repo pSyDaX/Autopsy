@@ -87,6 +87,49 @@ export function extractStructureSummary(data: any, prefix = ""): FieldStructure[
 }
 
 /**
+ * SSRF protection: block requests to private/loopback/link-local/metadata IPs
+ * and hostnames. Prevents users from pointing monitors at internal services,
+ * cloud metadata endpoints (169.254.169.254), or local development servers.
+ */
+const BLOCKED_HOSTNAMES = new Set([
+  "localhost",
+  "localhost.localdomain",
+  "ipv4-localhost",
+  "ipv6-localhost",
+  "0.0.0.0",
+]);
+
+const PRIVATE_IP_PATTERNS: RegExp[] = [
+  /^127\./,                          // IPv4 loopback
+  /^10\./,                           // 10.0.0.0/8
+  /^172\.(1[6-9]|2[0-9]|3[01])\./,   // 172.16.0.0/12
+  /^192\.168\./,                     // 192.168.0.0/16
+  /^::1$/,                           // IPv6 loopback
+  /^fc00:/i,                         // IPv6 unique local (fc00::/7)
+  /^fe80:/i,                         // IPv6 link-local (fe80::/10)
+  /^169\.254\./,                     // link-local / AWS metadata
+];
+
+/**
+ * Returns true if the URL targets a private/loopback/link-local/metadata address
+ * that should never be reached from a server-side monitor check.
+ */
+function isBlockedUrl(url: string): boolean {
+  try {
+    const normalized = url.startsWith("http") ? url : `https://${url}`;
+    const parsed = new URL(normalized);
+    const hostname = parsed.hostname.toLowerCase();
+
+    if (BLOCKED_HOSTNAMES.has(hostname)) return true;
+
+    return PRIVATE_IP_PATTERNS.some((pattern) => pattern.test(hostname));
+  } catch {
+    // If we cannot parse the URL, block it rather than risk an SSRF
+    return true;
+  }
+}
+
+/**
  * Executes an HTTP check against an external API.
  * Strict credential boundary: Credentials are used only for the outgoing request and never stored in the result.
  */
@@ -111,6 +154,17 @@ export async function executeHttpRequest(options: HttpRequestOptions): Promise<H
     resolvedUrl = urlObj.toString();
   }
 
+  // 3. SSRF protection — block private/loopback/metadata targets before any mock or real fetch
+  if (isBlockedUrl(resolvedUrl)) {
+    return {
+      status: "transport-error",
+      statusCode: 0,
+      durationMs: Date.now() - startTime,
+      data: null,
+      errorMessage: "Blocked URL: private, loopback, or metadata addresses are not allowed",
+    };
+  }
+
   // 3. Assemble Request Headers (Attaching Auth without leaking)
   const reqHeaders: Record<string, string> = {
     Accept: "application/json",
@@ -124,8 +178,10 @@ export async function executeHttpRequest(options: HttpRequestOptions): Promise<H
     reqHeaders[headerName] = options.credential;
   }
 
-  // Fallback for demo fixture endpoint or mocked offline development
-  if (resolvedUrl.includes("api.acmepayments.com") || resolvedUrl.includes("localhost/mock-payment")) {
+  // Mocked demo endpoint — only available in non-production.
+  // In production, every request goes to the real network (subject to SSRF rules above).
+  if (process.env.NODE_ENV !== "production" &&
+      (resolvedUrl.includes("api.acmepayments.com") || resolvedUrl.includes("localhost/mock-payment"))) {
     const durationMs = 120 + Math.floor(Math.random() * 40);
 
     // Check simulated auth error

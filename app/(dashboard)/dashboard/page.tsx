@@ -4,6 +4,7 @@ import { repositories, apiMonitors, incidents } from "@/lib/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { SetupProgress } from "@/components/setup-progress";
 import { SandboxButton } from "@/components/sandbox-button";
+import { ResetSandboxButton } from "@/components/reset-sandbox-button";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
@@ -15,6 +16,7 @@ import {
   CheckCircle2,
   Search,
   Radio,
+  AlertTriangle,
   Layers,
   Activity,
   Flame,
@@ -46,6 +48,8 @@ export default async function DashboardPage() {
         .where(eq(apiMonitors.userId, userId))
         .orderBy(desc(apiMonitors.createdAt))
     : [];
+
+  const sandboxMonitor = userMonitors.find((m) => m.discoverySource === "sandbox");
 
   const userIncidents = userId
     ? await db
@@ -120,6 +124,25 @@ export default async function DashboardPage() {
           </div>
         )}
       </div>
+
+      {/* Sandbox reset — shown only when a sandbox monitor exists */}
+      {sandboxMonitor && (
+        <div className="border border-rose-900/40 bg-rose-950/20 rounded-xl p-6 space-y-3">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-rose-400 mt-0.5" />
+            <div>
+              <h3 className="text-sm font-semibold text-rose-200 font-mono">
+                Sandbox Mode Active
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                You are running in sandbox mode. The monitor uses the canonical
+                demo fixture — no live GitHub data is involved.
+              </p>
+            </div>
+          </div>
+          <ResetSandboxButton monitorId={sandboxMonitor.id} />
+        </div>
+      )}
 
       {/* Onboarding setup progress indicator (Steps 1–3, or collapsibly shown in Step 4) */}
       {!hasBaseline && <SetupProgress currentStep={currentStep} />}

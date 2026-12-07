@@ -1,7 +1,18 @@
 "use client";
 
-import { useState } from "react";
-import { GitBranch, GitFork, RefreshCw, Plus, CheckCircle2, Search, ArrowRight, ShieldCheck, ExternalLink } from "lucide-react";
+import { useState, useCallback, useRef } from "react";
+import {
+  GitBranch,
+  GitFork,
+  RefreshCw,
+  Plus,
+  CheckCircle2,
+  Search,
+  ArrowRight,
+  ShieldCheck,
+  ExternalLink,
+  Clock,
+} from "lucide-react";
 import { ApiCandidatesList } from "@/components/api-candidates-list";
 import { ApiCandidate } from "@/lib/scanner/patterns";
 import { useRouter } from "next/navigation";
@@ -22,6 +33,14 @@ interface RepositoriesViewProps {
   isDev?: boolean;
 }
 
+interface ScanProgressUI {
+  current: number;
+  total: number;
+  file: string;
+  filesScanned: number;
+  filesIgnored: number;
+}
+
 export function RepositoriesView({
   initialRepositories,
   githubAppSlug,
@@ -31,6 +50,7 @@ export function RepositoriesView({
   const [repos, setRepos] = useState<RepositoryItem[]>(initialRepositories);
   const [connecting, setConnecting] = useState(false);
   const [scanningRepoId, setScanningRepoId] = useState<string | null>(null);
+  const [scanProgress, setScanProgress] = useState<ScanProgressUI | null>(null);
   const [scanResults, setScanResults] = useState<{
     [repoId: string]: {
       candidates: ApiCandidate[];
@@ -40,6 +60,7 @@ export function RepositoriesView({
     };
   }>({});
   const [error, setError] = useState<string | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   // Connect the demo fixture repository
   async function handleConnectDemoRepo() {
@@ -74,32 +95,102 @@ export function RepositoriesView({
     }
   }
 
-  // Trigger repository scan
+  // Trigger repository scan — consumes SSE progress stream for live feedback
   async function handleScan(repoId: string) {
     setScanningRepoId(repoId);
+    setScanProgress({ current: 0, total: 0, file: "", filesScanned: 0, filesIgnored: 0 });
     setError(null);
+
+    // Cancel any in-flight scan for this repo
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const ac = new AbortController();
+    abortControllerRef.current = ac;
+
     try {
       const res = await fetch(`/api/repositories/${repoId}/scan`, {
         method: "POST",
+        signal: ac.signal,
       });
 
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Scan request failed");
+      if (!res.ok || !res.body) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "Scan request failed");
       }
-      setScanResults((prev) => ({
-        ...prev,
-        [repoId]: {
-          candidates: data.candidates || [],
-          filesScanned: data.filesScanned || 0,
-          filesIgnored: data.filesIgnored || 0,
-          scannedAt: data.scannedAt || new Date().toISOString(),
-        },
-      }));
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      // Parse SSE events incrementally from the byte stream
+      while (true) {
+        if (ac.signal.aborted) {
+          throw new Error("Scan cancelled");
+        }
+
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+
+        // Split by double-newline (SSE event separator); keep trailing incomplete data
+        const parts = buffer.split("\n\n");
+        buffer = parts.pop() || "";
+
+        for (const part of parts) {
+          if (!part.trim()) continue;
+
+          let eventType = "";
+          let dataStr = "";
+
+          for (const line of part.split("\n")) {
+            if (line.startsWith("event: ")) {
+              eventType = line.slice(7);
+            } else if (line.startsWith("data: ")) {
+              dataStr = line.slice(6);
+            }
+          }
+
+          if (!eventType || !dataStr) continue;
+
+          const data = JSON.parse(dataStr);
+
+          if (eventType === "progress") {
+            setScanProgress({
+              current: data.current,
+              total: data.total,
+              file: data.file || "",
+              filesScanned: data.filesScanned,
+              filesIgnored: data.filesIgnored,
+            });
+          } else if (eventType === "complete") {
+            setScanResults((prev) => ({
+              ...prev,
+              [repoId]: {
+                candidates: data.candidates || [],
+                filesScanned: data.filesScanned || 0,
+                filesIgnored: data.filesIgnored || 0,
+                scannedAt: data.scannedAt || new Date().toISOString(),
+              },
+            }));
+            setScanProgress(null);
+          } else if (eventType === "error") {
+            throw new Error(data.error || "Scan failed");
+          }
+        }
+      }
     } catch (err: any) {
+      if (err.name === "AbortError") {
+        return; // cancelled by a new scan — no error UI needed
+      }
       setError(err.message || "Failed to scan repository");
+      setScanProgress(null);
     } finally {
       setScanningRepoId(null);
+      if (abortControllerRef.current === ac) {
+        abortControllerRef.current = null;
+      }
     }
   }
 
@@ -243,6 +334,52 @@ export function RepositoriesView({
                     </button>
                   </div>
                 </div>
+
+                {/* Live Scan Progress */}
+                {isScanning && scanProgress && (
+                  <div className="bg-[#080b10] border border-[#141a26] rounded-lg p-4 space-y-3">
+                    <div className="flex items-center justify-between text-xs font-mono">
+                      <span className="text-slate-400">Scanning code</span>
+                      <span className="text-rose-400">
+                        {scanProgress.current} / {scanProgress.total}
+                      </span>
+                    </div>
+                    <div className="w-full bg-[#141926] rounded-full h-2">
+                      <div
+                        className="bg-rose-600 h-2 rounded-full transition-all duration-300"
+                        style={{
+                          width: `${
+                            (scanProgress.current / Math.max(scanProgress.total, 1)) *
+                            100
+                          }%`,
+                        }}
+                      />
+                    </div>
+                    {scanProgress.file && (
+                      <div className="flex items-center gap-2 text-[10px] text-slate-500 font-mono">
+                        <span
+                          className="w-2 h-2 rounded-full bg-rose-500 animate-pulse"
+                        />
+                        <span className="truncate max-w-[200px]">
+                          {scanProgress.file}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex items-center gap-2 text-[10px] text-slate-500 font-mono">
+                      <Clock className="w-3 h-3" />
+                      <span>
+                        Scanned{" "}
+                        <span className="text-slate-300">
+                          {scanProgress.filesScanned}
+                        </span>{" "}
+                        • Ignored{" "}
+                        <span className="text-slate-300">
+                          {scanProgress.filesIgnored}
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+                )}
 
                 {/* Scan Status Summary */}
                 {result && (

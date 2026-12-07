@@ -103,15 +103,34 @@ export function isPathIgnored(path: string): boolean {
 /**
  * Scans a repository for API usage patterns and extracts API candidates.
  */
+export interface ScanProgress {
+  stage: "tree" | "scanning" | "complete";
+  current: number;
+  total: number;
+  file?: string;
+  filesScanned: number;
+  filesIgnored: number;
+}
+
 export async function scanRepository(
   repositoryId: string,
   owner: string,
   name: string,
   installationId: string,
-  defaultBranch = "main"
+  defaultBranch = "main",
+  onProgress?: (progress: ScanProgress) => void
 ): Promise<ScanResult> {
   // 1. Fetch file tree
   const tree = await getRepoFileTree(owner, name, installationId, defaultBranch);
+
+  onProgress?.({
+    stage: "tree",
+    current: 0,
+    total: tree.length,
+    file: "",
+    filesScanned: 0,
+    filesIgnored: 0,
+  });
 
   let filesScanned = 0;
   let filesIgnored = 0;
@@ -132,12 +151,41 @@ export async function scanRepository(
   // 3. Process candidate source files
   for (const file of candidateBlobs) {
     const content = await getFileContent(owner, name, file.path, installationId);
-    if (!content) continue;
+    if (!content) {
+      filesIgnored++;
+      onProgress?.({
+        stage: "scanning",
+        current: filesScanned + filesIgnored,
+        total: candidateBlobs.length,
+        file: file.path,
+        filesScanned,
+        filesIgnored,
+      });
+      continue;
+    }
 
     filesScanned++;
     const fileCandidates = extractCandidatesFromFile(file.path, content);
     candidates.push(...fileCandidates);
+
+    onProgress?.({
+      stage: "scanning",
+      current: filesScanned + filesIgnored,
+      total: candidateBlobs.length,
+      file: file.path,
+      filesScanned,
+      filesIgnored,
+    });
   }
+
+  onProgress?.({
+    stage: "complete",
+    current: candidateBlobs.length,
+    total: candidateBlobs.length,
+    file: "",
+    filesScanned,
+    filesIgnored,
+  });
 
   return {
     repositoryId,
