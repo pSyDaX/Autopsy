@@ -83,11 +83,10 @@ export function RepositoriesView({
         method: "POST",
       });
 
-      if (!res.ok) {
-        throw new Error("Scan request failed");
-      }
-
       const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Scan request failed");
+      }
       setScanResults((prev) => ({
         ...prev,
         [repoId]: {
@@ -163,18 +162,37 @@ export function RepositoriesView({
           <div>
             <h3 className="text-sm font-semibold text-slate-200">No repositories linked yet</h3>
             <p className="text-xs text-slate-500 max-w-md mx-auto mt-1">
-              Connect a GitHub repository or load the demo fixture repository to run a deterministic code scan for outbound API integrations.
+              {isDev
+                ? "Connect a GitHub repository or load the dev fixture repository to run a deterministic code scan for outbound API integrations."
+                : "Connect a GitHub repository to run a read-only code scan for outbound API integrations."}
             </p>
           </div>
-          <div className="pt-2">
-            <button
-              onClick={handleConnectDemoRepo}
-              disabled={connecting}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors shadow-lg shadow-rose-950/40"
-            >
-              <Plus className="w-4 h-4" />
-              Connect Demo Fixture (acme/checkout-service)
-            </button>
+          <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+            {githubAppSlug ? (
+              <a
+                href={`https://github.com/apps/${githubAppSlug}/installations/new`}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-colors shadow-lg shadow-rose-950/40"
+              >
+                <GitBranch className="w-4 h-4" />
+                Connect GitHub Repository
+                <ExternalLink className="w-3.5 h-3.5 opacity-80" />
+              </a>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#141926] border border-amber-700/40 text-amber-300 text-xs font-mono">
+                Set GITHUB_APP_SLUG env var to enable GitHub App install
+              </span>
+            )}
+
+            {isDev && (
+              <button
+                onClick={handleConnectDemoRepo}
+                disabled={connecting}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#141926] hover:bg-[#1a2235] border border-[#212a3d] text-slate-300 hover:text-white text-xs font-semibold transition-colors disabled:opacity-50"
+              >
+                <Plus className="w-4 h-4" />
+                Connect Demo Fixture (Dev)
+              </button>
+            )}
           </div>
         </div>
       ) : (
@@ -205,7 +223,7 @@ export function RepositoriesView({
                         </span>
                       </div>
                       <p className="text-[11px] font-mono text-slate-500 mt-0.5">
-                        Installation: {repo.installationId || "fixture-demo"}
+                        Installation: {repo.installationId || "Not linked"}
                       </p>
                     </div>
                   </div>

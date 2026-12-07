@@ -1,16 +1,16 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db/client";
-import { incidents, apiMonitors, autopsyReports, users } from "@/lib/db/schema";
+import { incidents, apiMonitors, autopsyReports } from "@/lib/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { IncidentsView, IncidentListItem } from "@/components/incidents-view";
+import { redirect } from "next/navigation";
 
 export default async function IncidentsPage() {
   const session = await auth();
-  let userId = session?.user?.id;
-  if (!userId) {
-    const [firstUser] = await db.select().from(users).limit(1);
-    userId = firstUser?.id;
+  if (!session?.user?.id) {
+    redirect("/login");
   }
+  const userId = session.user.id;
 
   let incidentItems: IncidentListItem[] = [];
 

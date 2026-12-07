@@ -67,6 +67,12 @@ if (process.env.NODE_ENV !== "production") {
 );
 }
 
+// Fail fast in production if NEXTAUTH_SECRET is not set. A hardcoded fallback
+// secret would allow anyone who knows it to forge session tokens.
+if (process.env.NODE_ENV === "production" && !process.env.NEXTAUTH_SECRET) {
+  throw new Error("NEXTAUTH_SECRET must be set in production");
+}
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
   providers,
   secret: process.env.NEXTAUTH_SECRET || "super-secret-dev-key-at-least-32-chars-long",

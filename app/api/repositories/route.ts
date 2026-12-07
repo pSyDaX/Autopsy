@@ -51,6 +51,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Owner and name are required" }, { status: 400 });
     }
 
+    const isDev = process.env.NODE_ENV !== "production";
+    const resolvedInstallationId =
+      installationId || (isDev ? "fixture-demo-1001" : null);
+
+    if (!resolvedInstallationId) {
+      return NextResponse.json(
+        { error: "GitHub App installationId is required in production" },
+        { status: 400 }
+      );
+    }
+
     const fullName = `${owner}/${name}`;
 
     const [repo] = await db
@@ -60,7 +71,7 @@ export async function POST(req: NextRequest) {
         owner,
         name,
         fullName,
-        installationId: installationId || "fixture-demo-1001",
+        installationId: resolvedInstallationId,
         defaultBranch,
         githubRepoId: githubRepoId || `repo_${Date.now()}`,
       })

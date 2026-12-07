@@ -1,17 +1,16 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db/client";
-import { repositories, users } from "@/lib/db/schema";
+import { repositories } from "@/lib/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { RepositoriesView, RepositoryItem } from "@/components/repositories-view";
+import { redirect } from "next/navigation";
 
 export default async function RepositoriesPage() {
   const session = await auth();
-  let userId = session?.user?.id;
-
-  if (!userId) {
-    const [firstUser] = await db.select().from(users).limit(1);
-    userId = firstUser?.id;
+  if (!session?.user?.id) {
+    redirect("/login");
   }
+  const userId = session.user.id;
 
   let userRepos: RepositoryItem[] = [];
   if (userId) {

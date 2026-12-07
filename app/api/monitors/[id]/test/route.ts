@@ -1,14 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
+import { auth } from "@/lib/auth";
 import { db } from "@/lib/db/client";
 import { apiMonitors, apiCredentials } from "@/lib/db/schema";
 import { decrypt } from "@/lib/crypto/credentials";
 import { executeHttpRequest } from "@/lib/monitor/http-client";
-import { eq } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 
 export async function POST(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const userId = session.user.id;
+
   try {
     const { id } = await params;
 
@@ -16,7 +23,7 @@ export async function POST(
     const [monitor] = await db
       .select()
       .from(apiMonitors)
-      .where(eq(apiMonitors.id, id))
+      .where(and(eq(apiMonitors.id, id), eq(apiMonitors.userId, userId)))
       .limit(1);
 
     if (!monitor) {

@@ -1,10 +1,11 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db/client";
-import { repositories, apiMonitors, incidents, users } from "@/lib/db/schema";
+import { repositories, apiMonitors, incidents } from "@/lib/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { SetupProgress } from "@/components/setup-progress";
 import { SandboxButton } from "@/components/sandbox-button";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import {
   GitBranch,
   ArrowRight,
@@ -24,13 +25,11 @@ import {
 
 export default async function DashboardPage() {
   const session = await auth();
-  const username = session?.user?.name || "Developer";
-  let userId = session?.user?.id;
-
-  if (!userId) {
-    const [firstUser] = await db.select().from(users).limit(1);
-    userId = firstUser?.id;
+  if (!session?.user?.id) {
+    redirect("/login");
   }
+  const userId = session.user.id;
+  const username = session?.user?.name || "Developer";
 
   const userRepos = userId
     ? await db

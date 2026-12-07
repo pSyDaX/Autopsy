@@ -8,6 +8,12 @@ export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const userId = session.user.id;
+
   const { id } = await params;
 
   const [monitor] = await db
@@ -35,7 +41,7 @@ export async function GET(
     })
     .from(apiMonitors)
     .leftJoin(repositories, eq(apiMonitors.repositoryId, repositories.id))
-    .where(eq(apiMonitors.id, id))
+    .where(and(eq(apiMonitors.id, id), eq(apiMonitors.userId, userId)))
     .limit(1);
 
   if (!monitor) {
@@ -71,6 +77,12 @@ export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const userId = session.user.id;
+
   const { id } = await params;
   try {
     const body = await req.json();
@@ -85,8 +97,12 @@ export async function PATCH(
     const [updated] = await db
       .update(apiMonitors)
       .set(updates)
-      .where(eq(apiMonitors.id, id))
+      .where(and(eq(apiMonitors.id, id), eq(apiMonitors.userId, userId)))
       .returning();
+
+    if (!updated) {
+      return NextResponse.json({ error: "Monitor not found or not owned by you" }, { status: 404 });
+    }
 
     return NextResponse.json(updated);
   } catch (error) {
@@ -99,9 +115,23 @@ export async function DELETE(
   _req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const userId = session.user.id;
+
   const { id } = await params;
   try {
-    await db.delete(apiMonitors).where(eq(apiMonitors.id, id));
+    const [deleted] = await db
+      .delete(apiMonitors)
+      .where(and(eq(apiMonitors.id, id), eq(apiMonitors.userId, userId)))
+      .returning();
+
+    if (!deleted) {
+      return NextResponse.json({ error: "Monitor not found or not owned by you" }, { status: 404 });
+    }
+
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error("[API Monitors] Error deleting monitor:", error);

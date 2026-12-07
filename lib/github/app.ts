@@ -129,6 +129,8 @@ export async function getInstallationClient(installationId: string): Promise<Oct
 
 /**
  * Fetches the recursive repository file tree.
+ * Fixture repositories are only allowed in non-production environments;
+ * real GitHub installations never fall back to demo fixture files on failure.
  */
 export async function getRepoFileTree(
   owner: string,
@@ -136,15 +138,24 @@ export async function getRepoFileTree(
   installationId: string,
   defaultBranch = "main"
 ): Promise<RepoTreeItem[]> {
-  const client = await getInstallationClient(installationId);
+  const isDev = process.env.NODE_ENV !== "production";
 
-  if (!client) {
-    // Return the demo fixture tree if no client or if fixture repo
+  if (installationId.startsWith("fixture-")) {
+    if (!isDev) {
+      throw new Error("Fixture repositories are disabled in production");
+    }
     return Object.keys(DEMO_FIXTURE_FILES).map((path) => ({
       path,
       type: "blob",
       size: DEMO_FIXTURE_FILES[path].length,
     }));
+  }
+
+  const client = await getInstallationClient(installationId);
+  if (!client) {
+    throw new Error(
+      `GitHub App client unavailable for installation ${installationId}`
+    );
   }
 
   try {
@@ -167,12 +178,7 @@ export async function getRepoFileTree(
     return (treeRes.data.tree as RepoTreeItem[]) || [];
   } catch (error) {
     console.error(`[GitHub App] Error fetching tree for ${owner}/${repo}:`, error);
-    // Fallback to fixture files if error occurs
-    return Object.keys(DEMO_FIXTURE_FILES).map((path) => ({
-      path,
-      type: "blob",
-      size: DEMO_FIXTURE_FILES[path].length,
-    }));
+    throw new Error(`Failed to fetch repository file tree for ${owner}/${repo}`);
   }
 }
 
@@ -185,13 +191,15 @@ export async function getFileContent(
   path: string,
   installationId: string
 ): Promise<string | null> {
-  if (installationId.startsWith("fixture-") || !(await getGitHubApp())) {
-    return DEMO_FIXTURE_FILES[path] || null;
+  const isDev = process.env.NODE_ENV !== "production";
+
+  if (installationId.startsWith("fixture-")) {
+    return isDev ? DEMO_FIXTURE_FILES[path] || null : null;
   }
 
   const client = await getInstallationClient(installationId);
   if (!client) {
-    return DEMO_FIXTURE_FILES[path] || null;
+    return null;
   }
 
   try {
@@ -209,6 +217,6 @@ export async function getFileContent(
     return null;
   } catch (error) {
     console.warn(`[GitHub App] Failed to fetch content for ${path}:`, error);
-    return DEMO_FIXTURE_FILES[path] || null;
+    return null;
   }
 }

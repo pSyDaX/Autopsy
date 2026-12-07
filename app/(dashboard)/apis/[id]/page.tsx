@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db/client";
 import {
@@ -7,7 +7,6 @@ import {
   repositories,
   baselines,
   incidents,
-  users,
 } from "@/lib/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { MonitorDetailView, MonitorDetailData } from "@/components/monitor-detail-view";
@@ -20,11 +19,10 @@ export default async function MonitorDetailPage({ params }: PageProps) {
   const { id } = await params;
 
   const session = await auth();
-  let userId = session?.user?.id;
-  if (!userId) {
-    const [firstUser] = await db.select().from(users).limit(1);
-    userId = firstUser?.id;
+  if (!session?.user?.id) {
+    redirect("/login");
   }
+  const userId = session.user.id;
 
   // Load monitor with repository details
   const [monitor] = await db
@@ -57,6 +55,11 @@ export default async function MonitorDetailPage({ params }: PageProps) {
     .limit(1);
 
   if (!monitor) {
+    notFound();
+  }
+
+  // Enforce ownership: users can only view their own monitors
+  if (monitor.userId !== userId) {
     notFound();
   }
 

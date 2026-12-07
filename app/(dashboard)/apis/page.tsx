@@ -1,17 +1,16 @@
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db/client";
-import { apiMonitors, repositories, users } from "@/lib/db/schema";
+import { apiMonitors, repositories } from "@/lib/db/schema";
 import { eq, desc } from "drizzle-orm";
 import { MonitorsView, MonitorItem } from "@/components/monitors-view";
+import { redirect } from "next/navigation";
 
 export default async function ApisPage() {
   const session = await auth();
-  let userId = session?.user?.id;
-
-  if (!userId) {
-    const [firstUser] = await db.select().from(users).limit(1);
-    userId = firstUser?.id;
+  if (!session?.user?.id) {
+    redirect("/login");
   }
+  const userId = session.user.id;
 
   let monitorItems: MonitorItem[] = [];
   if (userId) {

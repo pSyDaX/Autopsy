@@ -16,29 +16,31 @@ function ConfigureEndpointForm() {
   const paramFile = searchParams.get("file") || "";
 
   // Split endpoint into baseUrl and path if full URL provided
-  let initialBaseUrl = "https://api.acmepayments.com/v1";
-  let initialEndpointPath = "/payments";
+  let initialBaseUrl = "";
+  let initialEndpointPath = "";
+  let initialName = "";
 
   if (paramEndpoint.startsWith("http")) {
     try {
       const u = new URL(paramEndpoint);
       initialBaseUrl = `${u.protocol}//${u.host}${u.pathname.split("/").slice(0, 2).join("/")}`;
       initialEndpointPath = u.pathname.replace(initialBaseUrl.replace(/https?:\/\/[^/]+/, ""), "") || u.pathname;
+      initialName = u.hostname;
     } catch {
       initialBaseUrl = paramEndpoint;
-      initialEndpointPath = "/payments";
+      initialEndpointPath = "";
     }
   } else if (paramEndpoint) {
     initialEndpointPath = paramEndpoint;
   }
 
-  const [name, setName] = useState("Acme Payments API");
+  const [name, setName] = useState(initialName);
   const [baseUrl, setBaseUrl] = useState(initialBaseUrl);
   const [endpoint, setEndpoint] = useState(initialEndpointPath);
   const [method, setMethod] = useState(paramMethod);
-  const [authType, setAuthType] = useState<"none" | "api_key" | "bearer">("api_key");
+  const [authType, setAuthType] = useState<"none" | "api_key" | "bearer">("none");
   const [authHeaderName, setAuthHeaderName] = useState("x-api-key");
-  const [credential, setCredential] = useState("acme_live_sec_99382104");
+  const [credential, setCredential] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -117,7 +119,7 @@ function ConfigureEndpointForm() {
                 onChange={(e) => setName(e.target.value)}
                 required
                 className="w-full px-3 py-2 rounded-lg bg-[#07090f] border border-[#1c2436] text-xs font-mono text-slate-200 focus:outline-none focus:border-rose-500"
-                placeholder="e.g. Acme Payments API"
+                placeholder="e.g. Stripe Payments API"
               />
             </div>
 
@@ -143,7 +145,7 @@ function ConfigureEndpointForm() {
                 onChange={(e) => setBaseUrl(e.target.value)}
                 required
                 className="w-full px-3 py-2 rounded-lg bg-[#07090f] border border-[#1c2436] text-xs font-mono text-slate-200 focus:outline-none focus:border-rose-500"
-                placeholder="https://api.acmepayments.com/v1"
+                placeholder="https://api.example.com/v1"
               />
             </div>
 
@@ -155,7 +157,7 @@ function ConfigureEndpointForm() {
                 onChange={(e) => setEndpoint(e.target.value)}
                 required
                 className="w-full px-3 py-2 rounded-lg bg-[#07090f] border border-[#1c2436] text-xs font-mono text-slate-200 focus:outline-none focus:border-rose-500"
-                placeholder="/payments"
+                placeholder="/v1/charges"
               />
             </div>
           </div>

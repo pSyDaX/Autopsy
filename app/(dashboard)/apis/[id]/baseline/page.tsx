@@ -7,15 +7,6 @@ import { FieldStructure, extractStructureSummary } from "@/lib/monitor/http-clie
 import { ShieldCheck, CheckCircle2, RefreshCw, ArrowRight, Play, FileJson, Check, AlertCircle, Code, Layers } from "lucide-react";
 import Link from "next/link";
 
-const CANONICAL_PAYMENT_FIXTURE = {
-  id: "pay_live_8392104",
-  customer_id: "cust_77392",
-  amount: 4900,
-  currency: "usd",
-  status: "succeeded",
-  created_at: "2026-10-02T12:00:00Z",
-};
-
 export default function BaselinePage({
   params,
 }: {
@@ -26,13 +17,11 @@ export default function BaselinePage({
 
   const [monitor, setMonitor] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"live" | "sample">("sample");
-  const [sampleText, setSampleText] = useState(JSON.stringify(CANONICAL_PAYMENT_FIXTURE, null, 2));
+  const [activeTab, setActiveTab] = useState<"live" | "sample">("live");
+  const [sampleText, setSampleText] = useState("");
   const [jsonError, setJsonError] = useState<string | null>(null);
-  const [testedResponse, setTestedResponse] = useState<any>(CANONICAL_PAYMENT_FIXTURE);
-  const [structureSummary, setStructureSummary] = useState<FieldStructure[]>(
-    extractStructureSummary(CANONICAL_PAYMENT_FIXTURE)
-  );
+  const [testedResponse, setTestedResponse] = useState<any>(null);
+  const [structureSummary, setStructureSummary] = useState<FieldStructure[]>([]);
 
   const [saving, setSaving] = useState(false);
   const [liveCapturing, setLiveCapturing] = useState(false);
@@ -60,6 +49,12 @@ export default function BaselinePage({
   // Update structure summary when sample JSON changes
   function handleSampleChange(text: string) {
     setSampleText(text);
+    if (!text.trim()) {
+      setJsonError(null);
+      setTestedResponse(null);
+      setStructureSummary([]);
+      return;
+    }
     try {
       const parsed = JSON.parse(text);
       setJsonError(null);
@@ -67,16 +62,9 @@ export default function BaselinePage({
       setStructureSummary(extractStructureSummary(parsed));
     } catch (e: any) {
       setJsonError("Invalid JSON syntax: " + e.message);
+      setTestedResponse(null);
+      setStructureSummary([]);
     }
-  }
-
-  // Load canonical payment fixture
-  function handleLoadFixture() {
-    const text = JSON.stringify(CANONICAL_PAYMENT_FIXTURE, null, 2);
-    setSampleText(text);
-    setJsonError(null);
-    setTestedResponse(CANONICAL_PAYMENT_FIXTURE);
-    setStructureSummary(extractStructureSummary(CANONICAL_PAYMENT_FIXTURE));
   }
 
   // Capture live response from endpoint
@@ -188,16 +176,6 @@ export default function BaselinePage({
         <div className="flex items-center justify-between border-b border-[#161c28] pb-4">
           <div className="flex items-center gap-2">
             <button
-              onClick={() => setActiveTab("sample")}
-              className={`px-3 py-1.5 rounded-md text-xs font-mono transition-colors ${
-                activeTab === "sample"
-                  ? "bg-rose-600 text-white font-semibold"
-                  : "bg-[#121622] text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              Use Sample JSON (Fixture)
-            </button>
-            <button
               onClick={() => {
                 setActiveTab("live");
                 handleCaptureLive();
@@ -210,16 +188,17 @@ export default function BaselinePage({
             >
               Capture Live Response
             </button>
-          </div>
-
-          {activeTab === "sample" && (
             <button
-              onClick={handleLoadFixture}
-              className="text-xs font-mono text-rose-400 hover:text-rose-300 underline font-medium"
+              onClick={() => setActiveTab("sample")}
+              className={`px-3 py-1.5 rounded-md text-xs font-mono transition-colors ${
+                activeTab === "sample"
+                  ? "bg-rose-600 text-white font-semibold"
+                  : "bg-[#121622] text-slate-400 hover:text-slate-200"
+              }`}
             >
-              Load Canonical Payment Fixture
+              Paste Sample JSON
             </button>
-          )}
+          </div>
 
           {activeTab === "live" && (
             <button
@@ -240,25 +219,34 @@ export default function BaselinePage({
               <span>Sample JSON Payload:</span>
               {jsonError ? (
                 <span className="text-rose-400">{jsonError}</span>
-              ) : (
+              ) : testedResponse ? (
                 <span className="text-emerald-400 flex items-center gap-1">
                   <Check className="w-3 h-3" /> Valid JSON
                 </span>
+              ) : (
+                <span className="text-slate-500">Paste JSON payload</span>
               )}
             </div>
             <textarea
               rows={8}
               value={sampleText}
               onChange={(e) => handleSampleChange(e.target.value)}
-              className="w-full font-mono text-xs p-3 rounded-lg bg-[#06080d] border border-[#171e2c] text-emerald-400/90 focus:outline-none focus:border-rose-500 leading-relaxed"
+              placeholder={'{\n  "id": "example_123",\n  "status": "ok"\n}'}
+              className="w-full font-mono text-xs p-3 rounded-lg bg-[#06080d] border border-[#171e2c] text-emerald-400/90 focus:outline-none focus:border-rose-500 leading-relaxed placeholder:text-slate-600"
             />
           </div>
         ) : (
           <div className="space-y-2">
             <span className="text-xs font-mono text-slate-400">Captured Live Response Payload:</span>
-            <pre className="font-mono text-xs p-3 rounded-lg bg-[#06080d] border border-[#171e2c] text-emerald-400/90 overflow-x-auto leading-relaxed max-h-48">
-              {JSON.stringify(testedResponse, null, 2)}
-            </pre>
+            {testedResponse ? (
+              <pre className="font-mono text-xs p-3 rounded-lg bg-[#06080d] border border-[#171e2c] text-emerald-400/90 overflow-x-auto leading-relaxed max-h-48">
+                {JSON.stringify(testedResponse, null, 2)}
+              </pre>
+            ) : (
+              <div className="font-mono text-xs p-6 rounded-lg bg-[#06080d] border border-dashed border-[#171e2c] text-slate-500 text-center">
+                Click &quot;Capture Live Response&quot; above to inspect the endpoint&apos;s live JSON payload, or switch to &quot;Paste Sample JSON&quot;.
+              </div>
+            )}
           </div>
         )}
 
@@ -290,13 +278,7 @@ export default function BaselinePage({
                 {structureSummary.map((field) => (
                   <tr key={field.path} className="hover:bg-[#0b0e14]">
                     <td className="py-2 px-3 font-semibold text-slate-200">
-                      {field.path === "customer_id" ? (
-                        <span className="text-rose-400 underline decoration-rose-500/50">
-                          {field.path}
-                        </span>
-                      ) : (
-                        field.path
-                      )}
+                      {field.path}
                     </td>
                     <td className="py-2 px-3 text-slate-400">
                       <span className="px-1.5 py-0.5 rounded bg-[#121624] text-slate-300 border border-[#1a2133]">

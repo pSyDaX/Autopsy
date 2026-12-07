@@ -1,7 +1,7 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db/client";
-import { incidents, apiMonitors, autopsyReports, repositories, users } from "@/lib/db/schema";
+import { incidents, apiMonitors, autopsyReports, repositories } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import { AutopsyReportView, AutopsyReportData } from "@/components/autopsy-report-view";
 
@@ -13,11 +13,10 @@ export default async function IncidentReportPage({ params }: PageProps) {
   const { id } = await params;
 
   const session = await auth();
-  let userId = session?.user?.id;
-  if (!userId) {
-    const [firstUser] = await db.select().from(users).limit(1);
-    userId = firstUser?.id;
+  if (!session?.user?.id) {
+    redirect("/login");
   }
+  const userId = session.user.id;
 
   // Load incident
   const [incident] = await db
@@ -44,7 +43,7 @@ export default async function IncidentReportPage({ params }: PageProps) {
     .leftJoin(repositories, eq(apiMonitors.repositoryId, repositories.id))
     .where(eq(apiMonitors.id, incident.monitorId));
 
-  if (!monitor || (userId && monitor.userId !== userId)) {
+  if (!monitor || monitor.userId !== userId) {
     notFound();
   }
 
