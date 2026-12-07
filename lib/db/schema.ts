@@ -129,3 +129,62 @@ export type Baseline = typeof baselines.$inferSelect;
 export type Incident = typeof incidents.$inferSelect;
 export type AutopsyReport = typeof autopsyReports.$inferSelect;
 export type PipelineEvent = typeof pipelineEvents.$inferSelect;
+
+// 9. Organizations — companies/teams using API Autopsy
+export const organizations = pgTable("organizations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  slug: text("slug").notNull().unique(),
+  plan: text("plan").notNull().default("free"), // 'free' | 'pro' | 'enterprise'
+  status: text("status").notNull().default("active"), // 'active' | "paused" | "past_due"
+  stripeCustomerId: text("stripe_customer_id"),
+  stripeSubscriptionId: text("stripe_subscription_id"),
+  trialEndsAt: timestamp("trial_ends_at"),
+  settings: jsonb("settings").default("{}"), // per-organization features flags
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+// 10. Organization Members — links users to organizations with roles
+export const organizationMembers = pgTable("organization_members", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  organizationId: uuid("organization_id")
+    .references(() => organizations.id, { onDelete: "cascade" })
+    .notNull(),
+  userId: uuid("user_id")
+    .references(() => users.id, { onDelete: "cascade" })
+    .notNull(),
+  role: text("role").notNull().default("member"), // 'owner' | 'admin' | 'member'
+  joinedAt: timestamp("joined_at").defaultNow().notNull(),
+  invitedAt: timestamp("invited_at"),
+  status: text("status").notNull().default("active"), // 'active' | "invited" | "removed"
+});
+
+// 11. Subscriptions — Stripe billing integration
+export const subscriptions = pgTable("subscriptions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  organizationId: uuid("organization_id")
+    .references(() => organizations.id, { onDelete: "cascade" })
+    .notNull(),
+  stripeCustomerId: text("stripe_customer_id").notNull(),
+  stripeSubscriptionId: text("stripe_subscription_id").notNull(),
+  plan: text("plan").notNull().default("free"), // 'free' | 'pro' | 'enterprise'
+  status: text("status").notNull().default("pending"), // 'pending' | 'active' | 'canceled' | 'past_due'
+  quantity: integer("quantity").default(1),
+  trialStart: timestamp("trial_start"),
+  trialEnd: timestamp("trial_end"),
+  currentPeriodStart: timestamp("current_period_start").defaultNow().notNull(),
+  currentPeriodEnd: timestamp("current_period_end").notNull(),
+  cancelAt: timestamp("cancel_at"),
+  canceledAt: timestamp("canceled_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+// Update type exports
+export type Organization = typeof organizations.$inferSelect;
+export type NewOrganization = typeof organizations.$inferInsert;
+export type OrganizationMember = typeof organizationMembers.$inferSelect;
+export type NewOrganizationMember = typeof organizationMembers.$inferInsert;
+export type Subscription = typeof subscriptions.$inferSelect;
+export type NewSubscription = typeof subscriptions.$inferInsert;

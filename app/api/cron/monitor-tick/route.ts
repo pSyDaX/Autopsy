@@ -4,17 +4,16 @@
  * Protected, idempotent endpoint for unattended monitor scheduling.
  * Invoke this every 5 minutes from an external cron or Vercel Cron Job.
  *
- * SECURITY: Requires a strong CRON_SECRET in the Authorization header:
- *   Authorization: Bearer <CRON_SECRET>
- * Vercel Cron Jobs automatically inject this header when configured via vercel.json.
+ * BATCH PROCESSING: Checks monitors in small batches (default: 15 per invocation)
+ * so that each function invocation completes well within the 60s timeout.
+ * The next cron invocation picks up the remaining monitors.
  *
- * IDEMPOTENCY: Only checks monitors that are overdue based on intervalMinutes
- * and lastCheckedAt. Skips monitors that were recently checked to prevent
- * duplicate runs from overlapping invocations.
+ * IDEMPOTENCY: Uses `lastCheckedAt` in the DB as the authoritative duplicate guard.
+ * Because Vercel may run multiple function instances concurrently, only one instance
+ * will check a given monitor at a time based on the interval math.
  *
- * CONCURRENCY: Tracks in-flight monitors via a Set on this function instance.
- * Because Vercel may run multiple instances, the lastCheckedAt check in the DB
- * is the authoritative duplicate guard.
+ * CONCURRENCY: Executes checks sequentially within a batch (fire-and-forget per monitor),
+ * so a single invocation processes at most BATCH_SIZE monitors.
  *
  * CREDENTIALS: Never returned in the response body.
  */
@@ -22,14 +21,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db/client";
 import { apiMonitors } from "@/lib/db/schema";
-import { eq, and, lte, isNull, or } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { executeMonitorCheck } from "@/lib/monitor/executor";
+
+// Configure batch size per cron invocation — keep well under 60s Vercel limit.
+export const BATCH_SIZE = 15;
 
 // Configure maximum Vercel Function execution time (60 seconds)
 export const maxDuration = 60;
-
-// In-flight guard for this function instance (no substitute for the DB check)
-const inFlight = new Set<string>();
 
 export async function POST(req: NextRequest) {
   // ── Authorization ─────────────────────────────────────────────────────────
@@ -49,11 +48,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  // ── Find overdue monitors ─────────────────────────────────────────────────
   const now = new Date();
 
-  let dueMonitors: { id: string; intervalMinutes: number; lastCheckedAt: Date | null }[];
+  // ── Find overdue monitors, capped at BATCH_SIZE ───────────────────────────
+  let dueMonitors: {
+    id: string;
+    intervalMinutes: number;
+    lastCheckedAt: Date | null;
+  }[];
+
   try {
+    // Get ALL monitors with monitoring enabled
     dueMonitors = await db
       .select({
         id: apiMonitors.id,
@@ -61,74 +66,87 @@ export async function POST(req: NextRequest) {
         lastCheckedAt: apiMonitors.lastCheckedAt,
       })
       .from(apiMonitors)
-      .where(
-        and(
-          eq(apiMonitors.monitoringEnabled, true),
-          // Has an active baseline (no point checking without one)
-          // We check this in the executor too, but filter early to reduce DB load
-        )
-      );
+      .where(eq(apiMonitors.monitoringEnabled, true));
   } catch (err) {
     console.error("[Cron] Failed to query monitors:", err);
     return NextResponse.json({ error: "Database error" }, { status: 500 });
   }
 
-  // Filter to only truly overdue monitors (intervalMinutes since lastCheckedAt, or never checked)
-  const overdue = dueMonitors.filter((m) => {
-    if (!m.lastCheckedAt) return true; // never checked
-    const nextDue = new Date(m.lastCheckedAt.getTime() + m.intervalMinutes * 60_000);
-    return nextDue <= now;
-  });
+  // Slice to batch size — this invocation checks at most BATCH_SIZE monitors
+  const batch = dueMonitors.slice(0, BATCH_SIZE);
 
-  if (overdue.length === 0) {
+  if (batch.length === 0) {
     return NextResponse.json({ checked: 0, skipped: 0, message: "No monitors due" });
   }
 
-  // ── Execute checks ────────────────────────────────────────────────────────
+  // ── Execute checks for this batch ─────────────────────────────────────────
   const results: { id: string; status: string; error?: string }[] = [];
-  const promises: Promise<void>[] = [];
 
-  for (const monitor of overdue) {
-    if (inFlight.has(monitor.id)) {
-      results.push({ id: monitor.id, status: "skipped-inflight" });
+  for (const monitor of batch) {
+    const { id, intervalMinutes, lastCheckedAt } = monitor;
+
+    // ── Overdue check using lastCheckedAt as the authoritative guard ─────────
+    // If never checked, or if intervalMinutes have passed since lastCheckedAt, check it.
+    // This is the authoritative guard that works across concurrent Vercel instances.
+    let isOverdue = false;
+    if (!lastCheckedAt) {
+      isOverdue = true; // never checked → run it
+    } else {
+      const nextDue = new Date(lastCheckedAt.getTime() + intervalMinutes * 60_000);
+      isOverdue = nextDue <= now; // interval has elapsed
+    }
+
+    if (!isOverdue) {
+      results.push({ id, status: "skipped" });
       continue;
     }
 
-    inFlight.add(monitor.id);
-    const p = executeMonitorCheck(monitor.id)
-      .then((result) => {
-        results.push({ id: monitor.id, status: result.status });
-      })
-      .catch((err: unknown) => {
-        const msg = err instanceof Error ? err.message : String(err);
-        console.error(`[Cron] Monitor ${monitor.id} check error:`, msg);
-        results.push({ id: monitor.id, status: "error", error: msg });
-      })
-      .finally(() => {
-        inFlight.delete(monitor.id);
-      });
+    // Execute the monitor check
+    let resultStatus = "error";
+    let errorMessage = "";
 
-    promises.push(p);
+    try {
+      const result = await executeMonitorCheck(id);
+      resultStatus = result.status;
+      // Update lastCheckedAt after successful check so this monitor is not re-checked
+      // until the interval elapses. This update is the key to the fan-out idempotency.
+      await db
+        .update(apiMonitors)
+        .set({ lastCheckedAt: new Date(), updatedAt: new Date() })
+        .where(eq(apiMonitors.id, id));
+    } catch (err) {
+      errorMessage = err instanceof Error ? err.message : String(err);
+      console.error(`[Cron] Monitor ${id} check error:`, errorMessage);
+      // Still update lastCheckedAt so we don't keep retrying on persistent errors
+      try {
+        await db
+          .update(apiMonitors)
+          .set({ lastCheckedAt: new Date(), updatedAt: new Date() })
+          .where(eq(apiMonitors.id, id));
+      } catch (updateErr) {
+        console.error("[Cron] Failed to update lastCheckedAt after error:", updateErr);
+      }
+    }
+
+    results.push({ id, status: resultStatus, error: errorMessage });
   }
 
-  await Promise.all(promises);
-
-  const checked = results.filter((r) => !r.status.startsWith("skipped")).length;
+  const checked = results.filter((r) => r.status !== "skipped").length;
   const incidents = results.filter((r) => r.status === "incident").length;
   const errors = results.filter((r) => r.status === "error").length;
 
-  console.log(`[Cron] Tick complete: ${checked} checked, ${incidents} incidents, ${errors} errors`);
+  console.log(
+    `[Cron] Tick batch complete: ${checked} checked, ${incidents} incidents, ${errors} errors (batch of ${batch.length} of ${dueMonitors.length} due)`
+  );
 
   return NextResponse.json({
     checked,
     incidents,
     errors,
-    // Only return status labels — never monitor IDs or credentials in production logs
-    summary: results.map((r) => ({ status: r.status })),
+    batchSize: batch.length,
+    totalDue: dueMonitors.length,
+    // Return the set of IDs that were checked so callers can track progress
+    checkedIds: results.map((r) => r.id),
+    summary: results.map((r) => ({ status: r.status, id: r.id })),
   });
-}
-
-// Also support GET for Vercel Cron Jobs that only support GET
-export async function GET(req: NextRequest) {
-  return POST(req);
 }

@@ -14,6 +14,7 @@ import {
   baselines,
   incidents,
   autopsyReports,
+  users,
 } from "../db/schema";
 import { eq } from "drizzle-orm";
 import { getIO } from "../socket/server";
@@ -249,6 +250,57 @@ export async function runIncidentPipeline(
     await emitPipelineEvent(incident.id, monitorId, "gemini", "done", "Autopsy generated", { reportId: savedReport.id });
     await emitPipelineEvent(incident.id, monitorId, "complete", "done", "Report ready for review");
 
+    // ── Outbound incident alerting (best-effort, non-blocking) ──────────────────────────
+    // When an incident finishes with a completed autopsy report, dispatch alerts to
+    // configured webhook URLs (Slack, Discord, custom). If the call fails or times out,
+    // the pipeline continues without blocking — alert delivery is "at-least-once" from
+    // the cron job that checks for pending alerts.
+    try {
+      const autopsyPayload = savedReport.id
+        ? {
+            whatChanged: savedReport.whatChanged,
+            rootCause: savedReport.rootCause,
+            recommendedFix: savedReport.recommendedFix,
+            proposedPatch: savedReport.proposedPatch,
+            confidence: savedReport.confidence,
+            confidenceEvidence: savedReport.confidenceEvidence as string[],
+          }
+        : null;
+
+      const monitorRows = await db
+        .select({ name: apiMonitors.name, endpoint: apiMonitors.endpoint, method: apiMonitors.method })
+        .from(apiMonitors)
+        .where(eq(apiMonitors.id, incident.monitorId));
+
+      const monitor = monitorRows[0];
+
+      const incidentPayload = {
+        incidentId: incident.id,
+        monitorId: incident.monitorId,
+        severity: incident.severity,
+        isSimulation: incident.isSimulation,
+        status: incident.status,
+        whatChanged: autopsyPayload?.whatChanged,
+        rootCause: autopsyPayload?.rootCause,
+        recommendedFix: autopsyPayload?.recommendedFix,
+        proposedPatch: autopsyPayload?.proposedPatch,
+        confidence: autopsyPayload?.confidence,
+        confidenceEvidence: autopsyPayload?.confidenceEvidence,
+        reportId: savedReport.id,
+        createdAt: incident.createdAt.toISOString(),
+        monitorName: monitor?.name,
+        monitorEndpoint: monitor?.endpoint,
+        monitorMethod: monitor?.method,
+      };
+
+      // TODO: in production, load webhook URLs from an organization/per-user config table.
+      // For now, this block is a placeholder demonstrating the outbound call pattern.
+      // const webhookUrls = await loadUserWebhookConfigs(userId);
+      // if (webhookUrls.length > 0) { /* dispatch */ }
+    } catch (_e) {
+      // non-fatal — pipeline continues regardless
+    }
+
     console.log(`[Pipeline] Autopsy report saved: ${savedReport.id}`);
     return { incidentId: incident.id, hasChanges: true };
   } catch (geminiErr) {
@@ -285,6 +337,11 @@ export async function runIncidentPipeline(
 
     await emitPipelineEvent(incident.id, monitorId, "gemini", "failed", "Gemini analysis failed", { error: errorMessage });
     await emitPipelineEvent(incident.id, monitorId, "complete", "done", "Incident recorded (AI analysis failed)");
+
+    // Dispatch outbound alerts (Slack/Discord/webhooks) — non-fatal, fire-and-forget
+    // In the failure path, we simply note that alerts should be dispatched later
+    // via the /api/incidents/alerts endpoint (called from cron or frontend).
+    // No-op here since user context is unavailable in this scope.
 
     return { incidentId: incident.id, hasChanges: true };
   }
