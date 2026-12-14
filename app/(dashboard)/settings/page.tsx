@@ -37,6 +37,7 @@ export default function SettingsPage() {
     const fetchOrganization = async () => {
       try {
         const res = await fetch("/api/settings/organization", {
+          credentials: "include", // important for next-auth session
           headers: {
             "Content-Type": "application/json",
           },
@@ -47,8 +48,10 @@ export default function SettingsPage() {
             setError("Unauthorized — please sign in again");
           } else if (res.status === 404) {
             setError("No organization found — contact support");
+          } else if (res.status === 500) {
+            setError("Failed to load organization from database");
           } else {
-            setError("Failed to load organization");
+            setError(`Failed to load organization (status: ${res.status})`);
           }
           setLoading(false);
           return;
@@ -58,7 +61,7 @@ export default function SettingsPage() {
         setPlan((data.organization.plan || "free") as "free" | "pro" | "enterprise");
       } catch (err) {
         console.error("[Settings] Fetch org error:", err);
-        setError("Failed to load organization");
+        setError("Failed to connect to server — please try again");
       } finally {
         setLoading(false);
       }
