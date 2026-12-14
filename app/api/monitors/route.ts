@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db/client";
-import { apiMonitors, apiCredentials, users, repositories } from "@/lib/db/schema";
+import { apiMonitors, apiCredentials, users, repositories, organizations, organizationMembers } from "@/lib/db/schema";
 import { encrypt } from "@/lib/crypto/credentials";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, and } from "drizzle-orm";
 
 export async function GET() {
   const session = await auth();
@@ -72,13 +72,28 @@ export async function POST(req: NextRequest) {
     // Check the user's organization plan and enforce monitor quotas.
     // Free: 3 monitors max; Pro: 25 max; Enterprise: unlimited.
     // If the limit is reached, return a helpful error with an upgrade CTA.
-    const org = await db
-      .select({ id: organizations.id, plan: organizations.plan })
-      .from(organizations)
-      .where(eq(organizations.id, userId))
+    const [membership] = await db
+      .select({
+        organizationId: organizationMembers.organizationId,
+      })
+      .from(organizationMembers)
+      .where(
+        and(
+          eq(organizationMembers.userId, userId),
+          eq(organizationMembers.status, "active")
+        )
+      )
       .limit(1);
 
-    const plan = org?.[0]?.plan ?? "free";
+    let plan = "free";
+    if (membership) {
+      const [org] = await db
+        .select({ plan: organizations.plan })
+        .from(organizations)
+        .where(eq(organizations.id, membership.organizationId))
+        .limit(1);
+      plan = org?.plan ?? "free";
+    }
 
     const limitMap: Record<string, number> = {
       free: 3,

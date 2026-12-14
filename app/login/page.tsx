@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { signIn } from "next-auth/react";
 import { useState } from "react";
 import { ShieldAlert, GitBranch, ArrowRight, Loader2, Terminal } from "lucide-react";
@@ -89,6 +90,15 @@ export default function LoginPage() {
         <p className="text-[10px] text-slate-600 text-center font-mono leading-relaxed">
           Read-only repository access · Credentials encrypted at rest
         </p>
+        <div className="flex justify-center gap-4 mt-2">
+          <Link href="/privacy" className="text-[10px] text-slate-500 hover:text-slate-400 transition-colors font-mono">
+            Privacy Policy
+          </Link>
+          <span className="text-[10px] text-slate-700">·</span>
+          <Link href="/terms" className="text-[10px] text-slate-500 hover:text-slate-400 transition-colors font-mono">
+            Terms of Service
+          </Link>
+        </div>
       </div>
     </div>
   );
