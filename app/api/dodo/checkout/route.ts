@@ -3,7 +3,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db/client";
 import { organizations, organizationMembers } from "@/lib/db/schema";
 import { eq, and } from "drizzle-orm";
-import { createDodoPaymentSession } from "@/lib/dodo";
+import { createDodoCheckoutSession } from "@/lib/dodo";
 
 interface CheckoutBody {
   plan: "pro" | "enterprise";
@@ -12,7 +12,7 @@ interface CheckoutBody {
 /**
  * POST /api/dodo/checkout
  *
- * Creates a Dodo Payments payment session for upgrading the organization's plan.
+ * Creates a Dodo Payments Checkout Session for upgrading the organization's plan.
  * Expects JSON body: { plan: "pro" | "enterprise" }
  *
  * Returns: { checkoutUrl: string, sessionId: string }
@@ -31,7 +31,7 @@ export async function POST(req: Request) {
     const body = await req.json();
     const { plan } = body as CheckoutBody;
 
-    if (!process.env.DODO_API_KEY) {
+    if (!process.env.DODO_PAYMENTS_API_KEY) {
       return NextResponse.json(
         { error: "Dodo Payments is not configured" },
         { status: 503 }
@@ -64,11 +64,19 @@ export async function POST(req: Request) {
       );
     }
 
+    // Get the organization name for the customer record
+    const [org] = await db
+      .select({ name: organizations.name })
+      .from(organizations)
+      .where(eq(organizations.id, membership.organizationId))
+      .limit(1);
+
     const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000";
 
-    const { checkoutUrl, sessionId } = await createDodoPaymentSession(
+    const { checkoutUrl, sessionId } = await createDodoCheckoutSession(
       plan,
       membership.organizationId,
+      org?.name || "API Autopsy Customer",
       `${baseUrl}/dashboard/settings?success=1`,
       `${baseUrl}/dashboard/settings?canceled=1`
     );

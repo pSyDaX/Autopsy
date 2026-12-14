@@ -1,100 +1,106 @@
 /**
- * Dodo Payments Configuration — initialized once at module level.
- * The API key is read from env vars; never committed to source control.
+ * Dodo Payments Integration — official API-compatible implementation.
  *
- * Dodo Payments API docs: https://docs.dodopayments.com
+ * Environment URLs:
+ *   Test Mode:  https://test.dodopayments.com
+ *   Live Mode:  https://live.dodopayments.com
  *
  * Required env vars:
- *   DODO_API_KEY        — Your Dodo Payments API key
- *   DODO_WEBHOOK_SECRET — Webhook signing secret (optional, for signature verification)
- *   NEXT_PUBLIC_BASE_URL — Your app's public URL
+ *   DODO_PAYMENTS_API_KEY   — starts with dodo_test_ or dodo_live_
+ *   DODO_PAYMENTS_WEBHOOK_KEY — starts with whsec_
+ *   NEXT_PUBLIC_BASE_URL    — your app's public URL
  */
 
 import { db } from "@/lib/db/client";
 import { organizations } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
+import crypto from "crypto";
 
-// Dodo Payments API base URL
-const DODO_API_BASE = "https://api.dodopayments.com";
+// ── Configuration ───────────────────────────────────────────────────────────
 
-// Validate required env vars
-if (!process.env.DODO_API_KEY) {
-  console.warn("[Dodo] DODO_API_KEY is not set — payment features will be disabled");
+const isProd = process.env.NODE_ENV === "production";
+const DODO_API_BASE = isProd
+  ? "https://live.dodopayments.com"
+  : "https://test.dodopayments.com";
+
+if (!process.env.DODO_PAYMENTS_API_KEY) {
+  console.warn(
+    "[Dodo] DODO_PAYMENTS_API_KEY is not set — payment features will be disabled"
+  );
 }
 
-if (!process.env.DODO_WEBHOOK_SECRET) {
-  console.warn("[Dodo] DODO_WEBHOOK_SECRET is not set — webhook signature verification will be disabled");
+if (!process.env.DODO_PAYMENTS_WEBHOOK_KEY) {
+  console.warn(
+    "[Dodo] DODO_PAYMENTS_WEBHOOK_KEY is not set — webhook signature verification will be disabled"
+  );
 }
 
-// Price mapping — map plan names to Dodo payment link/product IDs
-// These should be created in the Dodo Payments dashboard and the IDs copied here.
-export const DODO_PLAN_PRICES: Record<
+// Product IDs from your Dodo dashboard (Products page)
+export const DODO_PLAN_PRODUCT_IDS: Record<
   "free" | "pro" | "enterprise",
-  { amount: number; currency: string; dodoLinkId?: string }
+  string | null
 > = {
-  free: { amount: 0, currency: "USD" },
-  pro: { amount: 2900, currency: "USD", dodoLinkId: "pdt_0NeuKT06kjv4f5FSxgLRz" },
-  enterprise: { amount: 9900, currency: "USD", dodoLinkId: "pdt_0NeuKj8mFltSDCfHBZnUW" },
+  free: null,
+  pro: "pdt_0NeuKT06kjv4f5FSxgLRz",
+  enterprise: "pdt_0NeuKj8mFltSDCfHBZnUW",
 } as const;
 
-/**
- * Return the price config for a given plan name.
- */
-export function getPlanPrice(
+export function getProductId(
   plan: "free" | "pro" | "enterprise"
-): { amount: number; currency: string; dodoLinkId?: string } | null {
-  return DODO_PLAN_PRICES[plan] || null;
+): string | null {
+  return DODO_PLAN_PRODUCT_IDS[plan] || null;
 }
 
 /**
- * Create a Dodo Payments payment session/link for upgrading an organization's plan.
+ * Create a Dodo Payments Checkout Session for upgrading an organization's plan.
  *
- * This function calls the Dodo Payments API to create a payment link that the
- * user can pay to upgrade their plan. It returns a checkout URL that redirects
- * the user to Dodo's payment page.
+ * POST https://{test,live}.dodopayments.com/checkouts
+ * Body: { product_cart, customer, return_url, cancel_url, metadata }
  *
- * @param plan - The plan the user is upgrading to ("pro" | "enterprise")
- * @param orgId - The organization ID (passed as metadata)
- * @param successUrl - URL to redirect after successful payment
- * @param cancelUrl - URL to redirect if user cancels
+ * Returns: { session_id, checkout_url }
  */
-export async function createDodoPaymentSession(
+export async function createDodoCheckoutSession(
   plan: "pro" | "enterprise",
   orgId: string,
+  orgName: string,
   successUrl: string,
   cancelUrl: string
-): Promise<{ checkoutUrl: string; sessionId: string }> {
-  if (!process.env.DODO_API_KEY) {
-    throw new Error("Dodo Payments is not configured — missing DODO_API_KEY");
+): Promise<{ sessionId: string; checkoutUrl: string }> {
+  if (!process.env.DODO_PAYMENTS_API_KEY) {
+    throw new Error(
+      "Dodo Payments is not configured — missing DODO_PAYMENTS_API_KEY"
+    );
   }
 
-  const planPrice = getPlanPrice(plan);
-  if (!planPrice) {
-    throw new Error(`Dodo Payments price not configured for plan: ${plan}`);
+  const productId = getProductId(plan);
+  if (!productId) {
+    throw new Error(`Dodo Payments product not configured for plan: ${plan}`);
   }
 
-  const requestBody: Record<string, unknown> = {
-    amount: planPrice.amount,
-    currency: planPrice.currency,
+  const requestBody = {
+    product_cart: [
+      {
+        product_id: productId,
+        quantity: 1,
+      },
+    ],
+    customer: {
+      email: `${orgId}@api-autopsy.local`, // placeholder email; Dodo requires email
+      name: orgName || "API Autopsy Customer",
+    },
+    return_url: successUrl,
+    cancel_url: cancelUrl,
     metadata: {
       orgId,
       plan,
       product: "api-autopsy",
     },
-    success_url: successUrl,
-    cancel_url: cancelUrl,
-    description: `API Autopsy ${plan} plan upgrade`,
   };
 
-  // If we have a pre-created Dodo link ID for this plan, use it
-  if (planPrice.dodoLinkId) {
-    requestBody["link_id"] = planPrice.dodoLinkId;
-  }
-
-  const response = await fetch(`${DODO_API_BASE}/v1/payment-links`, {
+  const response = await fetch(`${DODO_API_BASE}/checkouts`, {
     method: "POST",
     headers: {
-      "Authorization": `Bearer ${process.env.DODO_API_KEY}`,
+      Authorization: `Bearer ${process.env.DODO_PAYMENTS_API_KEY}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify(requestBody),
@@ -102,87 +108,157 @@ export async function createDodoPaymentSession(
 
   if (!response.ok) {
     const errorBody = await response.text().catch(() => "Unknown error");
-    console.error("[Dodo] Payment session creation failed:", errorBody);
+    console.error("[Dodo] Checkout session creation failed:", errorBody);
     throw new Error(`Dodo Payments API error: ${response.status}`);
   }
 
   const data = await response.json();
 
-  // Dodo Payments response structure may vary — adapt to your dashboard's actual format
-  const checkoutUrl = data.checkout_url || data.url || data.payment_link_url || data.link_url;
-  const sessionId = data.id || data.payment_link_id || data.session_id || "";
+  const sessionId = data.session_id;
+  const checkoutUrl = data.checkout_url;
 
-  if (!checkoutUrl) {
-    throw new Error("Dodo Payments did not return a checkout URL");
+  if (!sessionId || !checkoutUrl) {
+    throw new Error(
+      "Dodo Payments did not return a valid checkout session"
+    );
   }
 
-  return { checkoutUrl, sessionId };
+  return { sessionId, checkoutUrl };
+}
+
+/**
+ * Verify a Dodo Payments webhook signature using the Standard Webhooks spec.
+ *
+ * Headers: webhook-id, webhook-signature, webhook-timestamp
+ * Signature: HMAC-SHA256 of "{id}.{timestamp}.{rawBody}" with the webhook secret key
+ *
+ * Returns the parsed event payload if valid, throws otherwise.
+ */
+export function verifyDodoWebhookSignature(
+  rawBody: string,
+  headers: Record<string, string | string[] | undefined>
+): any {
+  const webhookId = Array.isArray(headers["webhook-id"])
+    ? headers["webhook-id"][0]
+    : headers["webhook-id"];
+  const webhookSignature = Array.isArray(headers["webhook-signature"])
+    ? headers["webhook-signature"][0]
+    : headers["webhook-signature"];
+  const webhookTimestamp = Array.isArray(headers["webhook-timestamp"])
+    ? headers["webhook-timestamp"][0]
+    : headers["webhook-timestamp"];
+
+  if (!webhookId || !webhookSignature || !webhookTimestamp) {
+    throw new Error("Missing required webhook headers");
+  }
+
+  const webhookSecret = process.env.DODO_PAYMENTS_WEBHOOK_KEY;
+  if (!webhookSecret) {
+    throw new Error("DODO_PAYMENTS_WEBHOOK_KEY is not configured");
+  }
+
+  // Standard Webhooks: remove "whsec_" prefix if present, then base64-decode
+  const secretString = webhookSecret.startsWith("whsec_")
+    ? webhookSecret.slice("whsec_".length)
+    : webhookSecret;
+  let signingKey: Buffer;
+  try {
+    signingKey = Buffer.from(secretString, "base64");
+  } catch {
+    // If not valid base64, use the raw string as the key
+    signingKey = Buffer.from(secretString, "utf8");
+  }
+
+  // Build signed content: {id}.{timestamp}.{body}
+  const signedContent = `${webhookId}.${webhookTimestamp}.${rawBody}`;
+
+  // Compute HMAC-SHA256 and base64-encode
+  const hmac = crypto.createHmac("sha256", signingKey);
+  hmac.update(signedContent, "utf8");
+  const expectedSignature = hmac.digest("base64");
+
+  // The webhook-signature header contains one or more space-separated signatures
+  // in the form "v1,<base64-signature>"
+  const signatures = webhookSignature.split(" ");
+  let valid = false;
+  for (const sig of signatures) {
+    const parts = sig.split(",");
+    if (parts.length === 2 && parts[0] === "v1") {
+      // Constant-time comparison
+      if (timingSafeEqual(parts[1], expectedSignature)) {
+        valid = true;
+        break;
+      }
+    }
+  }
+
+  if (!valid) {
+    throw new Error("Invalid webhook signature");
+  }
+
+  // Parse and return the payload
+  return JSON.parse(rawBody);
+}
+
+/**
+ * Constant-time string comparison to prevent timing attacks.
+ */
+function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  let result = 0;
+  for (let i = 0; i < a.length; i++) {
+    result |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return result === 0;
 }
 
 /**
  * Handle Dodo Payments webhook events.
  * Updates the organization's plan in the database on payment events.
  *
- * Dodo Payments sends webhooks with a signature header for verification.
- * Common event types: payment.succeeded, payment.failed, subscription.created, etc.
+ * Supported event types:
+ *   - payment.succeeded
+ *   - subscription.active
+ *   - subscription.renewed
+ *   - subscription.cancelled
+ *   - subscription.past_due
+ *   - subscription.on_hold
+ *   - payment.failed
  */
 export async function handleDodoWebhookEvent(
-  req: Request
+  rawBody: string,
+  headers: Record<string, string | string[] | undefined>
 ): Promise<{ status: string; eventType: string; organizationId?: string }> {
-  if (!process.env.DODO_API_KEY) {
+  if (!process.env.DODO_PAYMENTS_API_KEY) {
     return { status: "error", eventType: "unknown", organizationId: null };
   }
 
-  const sig = req.headers.get("dodo-signature") || req.headers.get("x-dodo-signature") || "";
-
-  let body: string;
+  // Verify signature first
+  let event: any;
   try {
-    body = await req.text();
-  } catch {
-    return { status: "error", eventType: "parse_error" };
+    event = verifyDodoWebhookSignature(rawBody, headers);
+  } catch (err) {
+    console.error("[Dodo] Webhook signature verification failed:", err);
+    return { status: "error", eventType: "signature_failure" };
   }
 
-  // Signature verification (if webhook secret is configured)
-  if (process.env.DODO_WEBHOOK_SECRET) {
-    // Dodo Payments typically uses HMAC-SHA256 with the webhook secret
-    // You may need to adjust this based on Dodo's actual signature format
-    try {
-      const crypto = await import("crypto");
-      const hmac = crypto.createHmac("sha256", process.env.DODO_WEBHOOK_SECRET);
-      hmac.update(body);
-      const expectedSig = hmac.digest("hex");
-
-      if (sig !== expectedSig && sig !== `sha256=${expectedSig}`) {
-        console.error("[Dodo] Webhook signature verification failed");
-        return { status: "error", eventType: "signature_failure" };
-      }
-    } catch (err) {
-      console.error("[Dodo] Webhook signature check error:", err);
-      return { status: "error", eventType: "signature_check_error" };
-    }
-  }
-
-  let event: Record<string, unknown>;
-  try {
-    event = JSON.parse(body);
-  } catch {
-    return { status: "error", eventType: "invalid_json" };
-  }
-
-  const eventType = (event.event_type || event.type || event.name || "unknown") as string;
+  const eventType = event.type as string;
+  const data = event.data || {};
 
   switch (eventType) {
     case "payment.succeeded":
-    case "payment.success":
-    case "checkout.session.completed":
-    case "payment_link.paid": {
-      const data = event.data || event;
+    case "subscription.active": {
       const metadata = data.metadata || {};
-      const orgId = metadata.orgId || data.orgId || metadata.customer_id;
+      const orgId = metadata.orgId || data.orgId;
       const plan = metadata.plan || data.plan;
 
       if (!orgId || !plan) {
-        console.error("[Dodo] Webhook: missing metadata orgId or plan", { metadata });
+        console.error(
+          "[Dodo] Webhook: missing metadata orgId or plan",
+          { metadata }
+        );
         return { status: "error", eventType: "missing_metadata" };
       }
 
@@ -198,7 +274,7 @@ export async function handleDodoWebhookEvent(
         console.log(`[Dodo] Webhook: org ${orgId} upgraded to plan ${plan}`);
         return {
           status: "success",
-          eventType: "payment_succeeded",
+          eventType: eventType,
           organizationId: orgId,
         };
       } catch (dbErr) {
@@ -207,9 +283,7 @@ export async function handleDodoWebhookEvent(
       }
     }
 
-    case "invoice.payment_succeeded":
-    case "payment.completed": {
-      const data = event.data || event;
+    case "subscription.renewed": {
       const metadata = data.metadata || {};
       const orgId = metadata.orgId || data.orgId;
       const plan = metadata.plan || data.plan;
@@ -234,31 +308,29 @@ export async function handleDodoWebhookEvent(
       }
       return {
         status: "success",
-        eventType: "payment_succeeded",
+        eventType: eventType,
         organizationId: orgId,
       };
     }
 
     case "payment.failed":
-    case "payment.failure":
-    case "invoice.payment_failed": {
-      const data = event.data || event;
+    case "subscription.failed": {
+      const dataObj = event.data || event;
       console.warn(
         "[Dodo] Webhook: payment failed",
-        data.payment_id || data.invoice_id || data.id,
-        data.status
+        dataObj.payment_id || dataObj.invoice_id || dataObj.id,
+        dataObj.status
       );
       return {
         status: "warning",
-        eventType: "payment_failed",
+        eventType: eventType,
       };
     }
 
-    case "subscription.canceled":
-    case "subscription.deleted": {
-      const data = event.data || event;
-      const metadata = data.metadata || {};
-      const orgId = metadata.orgId || data.orgId;
+    case "subscription.cancelled": {
+      const dataObj = event.data || event;
+      const metadata = dataObj.metadata || {};
+      const orgId = metadata.orgId || dataObj.orgId;
 
       if (orgId) {
         try {
@@ -278,7 +350,7 @@ export async function handleDodoWebhookEvent(
       }
       return {
         status: "success",
-        eventType: "subscription_deleted",
+        eventType: eventType,
       };
     }
 
@@ -288,4 +360,4 @@ export async function handleDodoWebhookEvent(
   }
 }
 
-export default { createDodoPaymentSession, handleDodoWebhookEvent };
+export default { createDodoCheckoutSession, handleDodoWebhookEvent };
