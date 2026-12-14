@@ -33,8 +33,8 @@ export const DODO_PLAN_PRICES: Record<
   { amount: number; currency: string; dodoLinkId?: string }
 > = {
   free: { amount: 0, currency: "USD" },
-  pro: { amount: 2900, currency: "USD", dodoLinkId: "dodo_link_pro" },
-  enterprise: { amount: 9900, currency: "USD", dodoLinkId: "dodo_link_enterprise" },
+  pro: { amount: 2900, currency: "USD", dodoLinkId: "pdt_0NeuKT06kjv4f5FSxgLRz" },
+  enterprise: { amount: 9900, currency: "USD", dodoLinkId: "pdt_0NeuKj8mFltSDCfHBZnUW" },
 } as const;
 
 /**
