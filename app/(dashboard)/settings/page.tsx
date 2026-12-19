@@ -3,6 +3,7 @@
 import { Settings, Shield, Key, MessageCircle, Loader2, CircleX, CheckCircle, CreditCard, RefreshCw } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 
 interface SettingsPageProps {
   organizationId?: string;
